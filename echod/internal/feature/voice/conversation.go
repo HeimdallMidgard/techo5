@@ -542,6 +542,10 @@ type nextTurn struct {
 	candidate bool
 	peak      float64
 
+	// reach is how much of what was said before Home Assistant heard the word, on a run it was streamed,
+	// the turn sends again (reachBack): zero for none, as the run has had it.
+	reach time.Duration
+
 	// clarity is how clearly Nearest device heard the wake that opened it, for the turn's event (#727).
 	clarity wakeClarity
 
@@ -1898,6 +1902,11 @@ func (c *conversation) start(n nextTurn) (started bool) {
 			}
 			history = min(heard+before, mic.Held)
 			afterAsk = heard
+		} else if n.reach > 0 {
+			// Said before the run went on to speech-to-text: the word's end, and with a pause after it
+			// quiet long enough to end a turn. The end of speech is watched for from here on.
+			history = min(heard+n.reach, mic.Held)
+			afterAsk = max(heard, time.Millisecond)
 		} else if !n.replyEnd.IsZero() {
 			sinceEnd := max(c.now().Sub(n.replyEnd), 0)
 			out := c.speakerLatency()
@@ -2815,8 +2824,9 @@ func (c *conversation) stopStreaming(answered bool) {
 
 // hadAudio is whether the turn's run has had the audio up to now already, so its history is not sent
 // again: a run Home Assistant's engine heard the word in. Not one it confirmed (#477): what was said while
-// it was asked went to its wake word stage, not to speech-to-text, so the history is sent after all.
-func hadAudio(n nextTurn) bool { return n.continued && !n.confirmed }
+// it was asked went to its wake word stage, not to speech-to-text, so the history is sent after all. Nor
+// one told to reach back (reachBack), for the same reason.
+func hadAudio(n nextTurn) bool { return n.continued && !n.confirmed && n.reach == 0 }
 
 // stream sends microphone frames until it is told to stop. chimed is when the wake sound played, for a
 // turn whose wake word chimed as it was heard (#727), zero for one that chimed as it opened.

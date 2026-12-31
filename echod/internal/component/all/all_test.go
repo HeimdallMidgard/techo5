@@ -96,6 +96,7 @@ var registered = []string{
 	"call_contacts_by_voice",
 	"call_volume",
 	"home_assistant_sounds",
+	"home_assistant_wake_reach_back",
 	"house_word",
 	"insecure_tls",
 	"intercom_auto_answer_delay",

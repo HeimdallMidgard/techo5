@@ -2,6 +2,7 @@ package detect
 
 import (
 	"log/slog"
+	"time"
 
 	esphome "github.com/ygelfand/go-esphome-device"
 
@@ -19,6 +20,8 @@ type onHAEntities struct {
 	threshold *esphome.Number
 	// faint is the nearest-device score under which a sure wake is asked about as well (#503).
 	faint *esphome.Number
+	// reach is how far back a turn Home Assistant heard the word for sends the microphones again.
+	reach *esphome.Number
 }
 
 func newOnHAEntities() onHAEntities {
@@ -63,6 +66,17 @@ func newOnHAEntities() onHAEntities {
 			Min: config.MinConfirmBelowScore, Max: config.MaxConfirmBelowScore, Step: 1, Unit: "dB",
 			Mode: esphome.NumberBox,
 		},
+		reach: &esphome.Number{
+			Base: esphome.Base{
+				ObjectID: "home_assistant_wake_reach_back",
+				DeviceID: component.DeviceMicrophone,
+				Name:     "Home Assistant wake reach-back",
+				Icon:     "mdi:rewind-outline",
+				Category: esphome.CategoryConfig,
+			},
+			Min: config.MinReachBack, Max: config.MaxReachBack, Step: 50, Unit: "ms",
+			Mode: esphome.NumberBox,
+		},
 	}
 
 	o.stream.OnCommand = func(on bool) {
@@ -95,6 +109,14 @@ func newOnHAEntities() onHAEntities {
 		}
 		slog.Info("confirm below nearest-device score", "score", n)
 	}
+	o.reach.OnCommand = func(v float32) {
+		ms := min(max(int(v+0.5), config.MinReachBack), config.MaxReachBack)
+		o.reach.Set(float32(ms))
+		if err := config.Set().OnHA().ReachBack(ms); err != nil {
+			slog.Error("saving the home assistant wake reach-back failed", "err", err)
+		}
+		slog.Info("home assistant wake reach-back", "ms", ms)
+	}
 	return o
 }
 
@@ -103,6 +125,8 @@ func (o onHAEntities) restore(c config.OnHA) {
 	o.confirm.Set(c.Confirm)
 	o.threshold.Set(float32(c.ConfirmAt()))
 	o.faint.Set(float32(c.ConfirmBelowScore))
+	o.reach.Set(float32(c.ReachBackFor() / time.Millisecond))
 	slog.Info("restored", "what", "wake word on home assistant", "stream", c.Stream, "confirm", c.Confirm,
-		"confirm_threshold", c.ConfirmAt(), "confirm_below_score", c.ConfirmBelowScore)
+		"confirm_threshold", c.ConfirmAt(), "confirm_below_score", c.ConfirmBelowScore,
+		"reach_back", c.ReachBackFor())
 }

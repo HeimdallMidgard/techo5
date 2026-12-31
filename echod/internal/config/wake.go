@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"slices"
+	"time"
 )
 
 // errAddonWord is an add-on asked to answer a wake word that an add-on listens for, itself or another one:
@@ -73,6 +74,24 @@ type OnHA struct {
 	// highly on the model as somebody at the device, and much lower on how clearly it stood out. Zero,
 	// the default, is off; it needs Confirm, and other devices to compare with.
 	ConfirmBelowScore int `json:"confirm_below_score,omitempty"`
+
+	// ReachBack is how far back from hearing the word a turn Home Assistant's engine opened while
+	// streaming sends the microphones again, in milliseconds. That engine hears a word a moment after it
+	// ends, and what was said meanwhile went to Home Assistant's wake word stage and not to
+	// speech-to-text, so a request said in one breath with the word loses its start. Zero, the default,
+	// sends nothing again.
+	ReachBack int `json:"reach_back_ms,omitempty"`
+}
+
+// The range of ReachBack, in milliseconds: at most the word and the start of the request.
+const (
+	MinReachBack = 0
+	MaxReachBack = 1000
+)
+
+// ReachBackFor is ReachBack as a duration, within its range.
+func (o OnHA) ReachBackFor() time.Duration {
+	return time.Duration(min(max(o.ReachBack, MinReachBack), MaxReachBack)) * time.Millisecond
 }
 
 // The range of ConfirmBelowScore, in the nearest-device score's dB.
@@ -445,6 +464,11 @@ func (w OnHAWriter) ConfirmThreshold(v float64) error {
 func (w OnHAWriter) ConfirmBelowScore(v int) error {
 	v = min(max(v, MinConfirmBelowScore), MaxConfirmBelowScore)
 	return w.st.Update(func(c *Config) { c.Wake.OnHA.ConfirmBelowScore = v })
+}
+
+func (w OnHAWriter) ReachBack(ms int) error {
+	ms = min(max(ms, MinReachBack), MaxReachBack)
+	return w.st.Update(func(c *Config) { c.Wake.OnHA.ReachBack = ms })
 }
 
 // StopWriter is the stop word, which belongs to no slot.

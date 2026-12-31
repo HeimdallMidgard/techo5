@@ -2753,6 +2753,13 @@ Voice assistants). Home Assistant listens for one wake word per voice assistant.
   the stream, which can add up to about a second before the chime, and a word both hear opens one
   request. After a request, an announcement or a question from Home Assistant, the stream starts again
   on its own.
+
+  Home Assistant's engine hears the word a moment after it ends, and only what comes after that goes to
+  speech-to-text. When the start of a request said in one breath with the wake word is missing ("the
+  light on" for "turn the light on"), raise **Home Assistant wake reach-back** (0 to 1000 ms, 0 = off):
+  the device then sends that much of what was said before again. Start at 300 and go up 100 at a time.
+  Set too high, the end of the wake word goes to speech-to-text with the request. A wake the device
+  hears itself doesn't use it. With a wake sound, it needs **Microphone echo cancellation** on.
 - **Confirm wake with Home Assistant**: the device keeps listening, and only asks Home Assistant
   about a wake of the first wake word that it wasn't sure of. A wake that scores at least **Confirm
   threshold** (0.70 to start with) but under the **Wake word threshold** sends Home Assistant about two

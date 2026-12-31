@@ -761,6 +761,8 @@ func (c *conversation) answerHeard(w *watching, continued bool) {
 		// The request went on from the word while Home Assistant was asked: the turn reaches back to
 		// when the device scored it (historyFor, #477, #832).
 		n.at, n.confirmed, n.candidate, n.peak = w.from, true, !w.faint, w.peak
+	} else {
+		n.reach = c.reachBack(w)
 	}
 	if w.weighed {
 		n.clarity = wakeClarity{dB: w.clarity, measured: true}
@@ -768,6 +770,26 @@ func (c *conversation) answerHeard(w *watching, continued bool) {
 	if !c.start(n) && continued {
 		c.closeRun()
 	}
+}
+
+// reachBack is how much from before now a turn on a streaming run sends again (Home Assistant wake
+// reach-back). Home Assistant passes on to speech-to-text only what comes after its engine heard the word,
+// which it does a moment after the word ended: the start of a request said in one breath with it went to
+// the engine alone. What the run sent between the word being heard and this device being told is sent
+// twice, a few hundredths of a second on a home network.
+//
+// Never back past where the run began, which waited for the last turn to close, nor into a sound of this
+// device's own or a time the microphones were lent out, as for a candidate (#832).
+func (c *conversation) reachBack(w *watching) time.Duration {
+	now := c.now()
+	reach := min(config.Get().Wake.OnHA.ReachBackFor(), now.Sub(w.at))
+	if since := c.quietSince(); !since.IsZero() {
+		reach = min(reach, now.Sub(since))
+	}
+	if !c.busyAt.IsZero() {
+		reach = min(reach, now.Sub(c.busyAt))
+	}
+	return max(reach, 0)
 }
 
 // closeRun stops a run that opened no turn, and holds anything new back until it has closed.

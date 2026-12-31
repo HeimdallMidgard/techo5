@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // The same wake word in two slots is named, so the device can warn about it; an empty slot repeated is
@@ -214,5 +215,19 @@ func TestCustomThresholdsSurviveWordSwitchesAndUpgrade(t *testing.T) {
 	}
 	if got := st.Get().Wake.Slot(1).PlayingThresholdAt(); got != 0.78 {
 		t.Errorf("slot 1 computer playing = %v, want 0.78", got)
+	}
+}
+
+// The reach-back is off until it is set, and never outside its range, however it came to be in the file.
+func TestReachBackStaysInItsRange(t *testing.T) {
+	for set, want := range map[int]time.Duration{
+		0:    0,
+		-200: 0,
+		600:  600 * time.Millisecond,
+		5000: MaxReachBack * time.Millisecond,
+	} {
+		if got := (OnHA{ReachBack: set}).ReachBackFor(); got != want {
+			t.Errorf("reach-back %d: %v, want %v", set, got, want)
+		}
 	}
 }
