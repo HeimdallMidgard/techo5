@@ -1,0 +1,64 @@
+# Only for this copy, not part of the pull request: every device build is tested with the change on
+# ha-wake-reach-back, and a test daemon is built for the Echo 2nd gen.
+name: reach-back test
+
+on:
+  push:
+    branches: [test-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tags: ["", "dot", "dot,donut", "dot,cannoli", "dot,cannoli,brownie", "dot,cannoli,brownie,laser", "dot,cannoli,churro", "dot,lidar", "spot", "panel"]
+    name: test (${{ matrix.tags || 'show' }})
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: echod/go.sum
+      - name: Build and vet
+        working-directory: echod
+        run: |
+          go vet -tags "${{ matrix.tags }}" ./...
+          GOOS=linux GOARCH=arm GOARM=7 go build -tags "${{ matrix.tags }}" ./...
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "not gofmt'd"; exit 1; }
+      - name: Test
+        working-directory: echod
+        run: go test -tags "${{ matrix.tags }}" ./...
+
+  binary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    name: test daemon (Echo 2nd gen)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: echod/go.sum
+      - name: Build
+        working-directory: echod
+        env:
+          GOOS: linux
+          GOARCH: arm
+          GOARM: "7"
+          CGO_ENABLED: "0"
+        run: |
+          go build -tags dot -trimpath -ldflags "-s -w" -o ../bin/echod-test ./cmd/echod
+          cd ../bin && sha256sum echod-test | tee echod-test.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: echod-test
+          path: |
+            bin/echod-test
+            bin/echod-test.sha256
+          if-no-files-found: error
