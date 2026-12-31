@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: reach-back
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -33,7 +37,34 @@ jobs:
           test -z "$(gofmt -l .)" || { gofmt -l .; echo "not gofmt'd"; exit 1; }
       - name: Test
         working-directory: echod
-        run: go test -tags "${{ matrix.tags }}" ./...
+        run: |
+          set -o pipefail
+          go test -tags "${{ matrix.tags }}" ./... 2>&1 | tee "$RUNNER_TEMP/new.txt"
+      # What failed, as notes on the run, and whether the same tests fail without the change too.
+      - name: Compare a failure with the code before the change
+        if: failure()
+        working-directory: echod
+        env:
+          BASE: 4f8c4dc4b61374f43799f41bb062f118ab1073a7
+        run: |
+          git fetch -q --depth 1 https://github.com/HuskerMinion/techo5 "$BASE"
+          git worktree add -q "$RUNNER_TEMP/base" "$BASE"
+          grep -E '^FAIL[[:space:]]+github' "$RUNNER_TEMP/new.txt" | awk '{print $2}' | sort -u > "$RUNNER_TEMP/pkgs.txt" || true
+          (cd "$RUNNER_TEMP/base/echod" && xargs -r go test -tags "${{ matrix.tags }}" < "$RUNNER_TEMP/pkgs.txt" > "$RUNNER_TEMP/base.txt" 2>&1) || true
+          python3 - "$RUNNER_TEMP/new.txt" "$RUNNER_TEMP/base.txt" <<'PY'
+          import re, sys
+          def failed(path):
+              return sorted(set(re.findall(r"^\s*--- FAIL: (\S+)", open(path, errors="replace").read(), re.M)))
+          new, base = failed(sys.argv[1]), failed(sys.argv[2])
+          text = open(sys.argv[1], errors="replace").read().splitlines()
+          print("::notice title=only with the change::" + (" ".join(t for t in new if t not in base) or "none"))
+          print("::notice title=also without the change::" + (" ".join(t for t in new if t in base) or "none"))
+          keep = []
+          for i, l in enumerate(text):
+              if re.match(r"\s*--- FAIL|panic:|FAIL\s+github|# github|.*\.go:\d+:\d+:", l):
+                  keep += text[i:i + 6]
+          print("::error title=failed::" + "%0A".join(x.replace("%", "%25")[:300] for x in keep)[:6000])
+          PY
 
   binary:
     runs-on: ubuntu-latest
